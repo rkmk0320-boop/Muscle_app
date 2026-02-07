@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>俺の筋トレログ V2</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #121212; color: #e0e0e0; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        h1 { font-size: 1.5rem; margin-bottom: 20px; color: #bb86fc; }
+        .container { width: 100%; max-width: 400px; }
+        
+        /* 入力エリア */
+        .input-group { background: #1e1e1e; padding: 15px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        label { display: block; margin-bottom: 5px; font-size: 0.9rem; color: #a0a0a0; }
+        
+        /* フォーム部品 */
+        input[type="date"], select, input[type="number"], input[type="text"] { 
+            width: 100%; padding: 12px; margin-bottom: 15px; 
+            background: #2c2c2c; border: 1px solid #333; color: white; 
+            border-radius: 8px; font-size: 1rem; box-sizing: border-box; 
+        }
+        
+        /* 横並びレイアウト用 */
+        .row { display: flex; gap: 10px; align-items: center; }
+        .flex-1 { flex: 1; }
+
+        /* ボタン */
+        button { width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-add { background-color: #bb86fc; color: #000; margin-bottom: 10px; }
+        .btn-copy { background-color: #03dac6; color: #000; margin-bottom: 15px; font-size: 0.9rem; }
+        .btn-copy:disabled { background-color: #444; color: #888; cursor: not-allowed; }
+        .btn-plus { width: 50px; padding: 12px; background: #333; color: #bb86fc; margin-bottom: 15px; font-size: 1.2rem; }
+
+        /* 履歴リスト */
+        .history { list-style: none; padding: 0; }
+        .history li { background: #1e1e1e; padding: 10px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .history li:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+        .history li:last-child { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; border-bottom: none; }
+        
+        /* タブ切り替え */
+        .tabs { display: flex; width: 100%; max-width: 400px; margin-bottom: 20px; }
+        .tab { flex: 1; padding: 10px; text-align: center; background: #2c2c2c; cursor: pointer; border-bottom: 2px solid transparent; }
+        .tab.active { border-bottom: 2px solid #bb86fc; color: #bb86fc; }
+
+        /* 表示切り替え */
+        .view-section { display: none; width: 100%; max-width: 400px; }
+        .view-section.active { display: block; }
+        
+        .stat-card { background: #1e1e1e; padding: 15px; border-radius: 8px; margin-bottom: 10px; text-align: center; }
+        .stat-val { font-size: 1.5rem; font-weight: bold; color: #03dac6; }
+    </style>
+</head>
+<body>
+
+    <h1>💪 俺の筋トレログ V2</h1>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab('record')">記録</div>
+        <div class="tab" onclick="switchTab('graph')">分析</div>
+    </div>
+
+    <div id="record" class="view-section active container">
+        <div class="input-group">
+            <label>日付</label>
+            <input type="date" id="dateInput" onchange="renderDayList()">
+
+            <label>種目</label>
+            <div class="row">
+                <div class="flex-1">
+                    <select id="exercise" onchange="checkHistory()">
+                        </select>
+                </div>
+                <button class="btn-plus" onclick="addNewExercise()">＋</button>
+            </div>
+
+            <button id="copyBtn" class="btn-copy" onclick="copyPrevious()" disabled>⚡ 前回記録をコピー</button>
+
+            <div class="row">
+                <div class="flex-1">
+                    <label>重量 (kg)</label>
+                    <input type="number" id="weight" placeholder="60">
+                </div>
+                <div class="flex-1">
+                    <label>回数 (reps)</label>
+                    <input type="number" id="reps" placeholder="10">
+                </div>
+            </div>
+
+            <button class="btn-add" onclick="addLog()">セット完了！</button>
+        </div>
+
+        <h3><span id="displayDate">今日</span>のセット</h3>
+        <ul id="dayList" class="history"></ul>
+    </div>
+
+    <div id="graph" class="view-section container">
+        <div class="stat-card">
+            <div>総負荷量 (Total Volume)</div>
+            <div id="totalVolume" class="stat-val">0 kg</div>
+        </div>
+        <canvas id="growthChart"></canvas>
+    </div>
+
+    <script>
+        // ----------------------
+        // データ初期化
+        // ----------------------
+        let logs = JSON.parse(localStorage.getItem('muscleLogs')) || [];
+        
+        // デフォルトの種目リスト + ユーザー追加分
+        const defaultExercises = ["ベンチプレス", "スクワット", "デッドリフト", "ショルダープレス", "懸垂", "アームカール"];
+        let userExercises = JSON.parse(localStorage.getItem('muscleExercises')) || [];
+        
+        // 今日の日付をセット (YYYY-MM-DD形式)
+        const todayStr = new Date().toISOString().split('T')[0];
+        document.getElementById('dateInput').value = todayStr;
+
+        // 初期描画
+        initExerciseSelect();
+        renderDayList();
+        checkHistory();
+
+        // ----------------------
+        // 種目管理機能
+        // ----------------------
+        function initExerciseSelect() {
+            const select = document.getElementById('exercise');
+            select.innerHTML = "";
+            const allExercises = [...defaultExercises, ...userExercises];
+            
+            allExercises.forEach(ex => {
+                const option = document.createElement('option');
+                option.value = ex;
+                option.innerText = ex;
+                select.appendChild(option);
+            });
+        }
+
+        function addNewExercise() {
+            const newEx = prompt("新しい種目名を入力してくれ！\n(例: ダンベルフライ)");
+            if (newEx && newEx.trim() !== "") {
+                userExercises.push(newEx.trim());
+                localStorage.setItem('muscleExercises', JSON.stringify(userExercises));
+                initExerciseSelect();
+                // 追加したやつを選択状態にする
+                document.getElementById('exercise').value = newEx.trim();
+                checkHistory(); // 履歴チェック
+            }
+        }
+
+        // ----------------------
+        // 記録機能
+        // ----------------------
+        function addLog() {
+            const dateVal = document.getElementById('dateInput').value;
+            const exercise = document.getElementById('exercise').value;
+            const weight = parseFloat(document.getElementById('weight').value);
+            const reps = parseFloat(document.getElementById('reps').value);
+
+            if (!weight || !reps) {
+                alert("重量と回数を入力してくれ！");
+                return;
+            }
+
+            const newLog = {
+                date: dateVal, // YYYY-MM-DD形式で保存
+                exercise: exercise,
+                weight: weight,
+                reps: reps,
+                volume: weight * reps
+            };
+
+            logs.push(newLog);
+            localStorage.setItem('muscleLogs', JSON.stringify(logs));
+            
+            renderDayList();
+            checkHistory(); 
+            alert(`${exercise} ${weight}kg × ${reps}回 保存したぜ！`);
+        }
+
+        function renderDayList() {
+            const list = document.getElementById('dayList');
+            const dateVal = document.getElementById('dateInput').value;
+            const dateTitle = document.getElementById('displayDate');
+
+            list.innerHTML = "";
+            dateTitle.innerText = (dateVal === todayStr) ? "今日" : dateVal;
+            
+            const dayLogs = logs.filter(log => log.date === dateVal);
+            let dayVolume = 0;
+
+            dayLogs.forEach(log => {
+                const li = document.createElement('li');
+                li.innerHTML = `<span>${log.exercise}</span> <span><b>${log.weight}kg</b> × ${log.reps}</span>`;
+                list.appendChild(li);
+                dayVolume += log.volume;
+            });
+
+            // 分析タブの表示用に計算（全期間のグラフ用だが、数字表示だけはこの日のボリュームにする）
+            document.getElementById('totalVolume').innerText = dayVolume.toLocaleString() + " kg";
+            updateChart();
+        }
+
+        // ----------------------
+        // 前回コピー機能
+        // ----------------------
+        function checkHistory() {
+            const exercise = document.getElementById('exercise').value;
+            const btn = document.getElementById('copyBtn');
+            
+            // 全ログから同じ種目を探す（日付は問わず、新しい順）
+            // filterした後、日付でソートしたほうが安全だが、通常push順＝日付順と仮定
+            const history = logs.filter(l => l.exercise === exercise);
+            
+            if (history.length > 0) {
+                const last = history[history.length - 1];
+                btn.innerHTML = `⚡ 前回: ${last.weight}kg × ${last.reps} (${last.date.slice(5)})`;
+                btn.disabled = false;
+                btn.dataset.weight = last.weight;
+                btn.dataset.reps = last.reps;
+            } else {
+                btn.innerHTML = "前回の記録なし";
+                btn.disabled = true;
+            }
+        }
+
+        function copyPrevious() {
+            const btn = document.getElementById('copyBtn');
+            document.getElementById('weight').value = btn.dataset.weight;
+            document.getElementById('reps').value = btn.dataset.reps;
+        }
+
+        // ----------------------
+        // UI & グラフ機能
+        // ----------------------
+        function switchTab(tabId) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+            
+            document.getElementById(tabId).classList.add('active');
+            event.target.classList.add('active');
+            
+            if(tabId === 'graph') updateChart();
+        }
+
+        let chartInstance = null;
+
+        function updateChart() {
+            const ctx = document.getElementById('growthChart').getContext('2d');
+            
+            // 日付ごとの総負荷量を集計してソート
+            const volumeByDate = {};
+            
+            // 日付順に並び替え
+            const sortedLogs = logs.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            sortedLogs.forEach(log => {
+                if (!volumeByDate[log.date]) volumeByDate[log.date] = 0;
+                volumeByDate[log.date] += log.volume;
+            });
+
+            const labels = Object.keys(volumeByDate);
+            const data = Object.values(volumeByDate);
+
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: '総負荷量 (kg)',
+                        data: data,
+                        borderColor: '#03dac6',
+                        backgroundColor: 'rgba(3, 218, 198, 0.2)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.3 // 少し滑らかに
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#333' } },
+                        x: { grid: { color: '#333' } }
+                    },
+                    plugins: {
+                        legend: { labels: { color: 'white' } }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
